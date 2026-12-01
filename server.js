@@ -14,6 +14,8 @@ const path = require('path');
 const execFileAsync = promisify(execFile);
 
 const app = express();
+app.set('trust proxy', 1);
+
 const upload = multer({ storage: multer.memoryStorage() });
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY, apiVersion: 'v1beta' });
 
@@ -28,7 +30,7 @@ app.use(
 );
 
 // ============================================================================
-// AVAILABLE TAILORED CV FILES IN ROOT FOLDER (__dirname)
+// AVAILABLE TAILORED CV FILES IN TEMPLATES FOLDER
 // ============================================================================
 const CV_TRACKS = [
   {
@@ -159,11 +161,11 @@ async function loadAvailableCvsFromRoot() {
       const currentSummary = await extractSummaryFromDocx(fullPath);
       available.push({ ...track, fullPath, currentSummary });
     } catch {
-      // File not present in root folder yet
+      // File not present in templates folder yet
     }
   }
   if (available.length === 0) {
-    throw new Error('No tailored .docx CV files found in the root folder.');
+    throw new Error('No tailored .docx CV files found in the templates folder.');
   }
   return available;
 }
@@ -247,13 +249,19 @@ async function generateTailoredCV(selectedCvFile, approvedSummary) {
 }
 
 // ============================================================================
-// GMAIL OAUTH 2.0 CLIENT & ROUTES
+// GMAIL OAUTH 2.0 CLIENT & ROUTES (Dynamic Redirect URI for Render & Localhost)
 // ============================================================================
-function getOAuth2Client() {
+function getOAuth2Client(req) {
+  const host = req.get('host');
+  const protocol = host && host.includes('localhost') ? 'http' : 'https';
+  const redirectUri = host
+    ? `${protocol}://${host}/auth/google/callback`
+    : process.env.GOOGLE_REDIRECT_URI;
+
   return new google.auth.OAuth2(
     process.env.GOOGLE_CLIENT_ID,
     process.env.GOOGLE_CLIENT_SECRET,
-    process.env.GOOGLE_REDIRECT_URI
+    redirectUri
   );
 }
 
@@ -262,7 +270,7 @@ app.get('/auth/status', (req, res) => {
 });
 
 app.get('/auth/google', (req, res) => {
-  const oauth2Client = getOAuth2Client();
+  const oauth2Client = getOAuth2Client(req);
   const url = oauth2Client.generateAuthUrl({
     access_type: 'offline',
     prompt: 'consent',
@@ -274,7 +282,7 @@ app.get('/auth/google', (req, res) => {
 app.get('/auth/google/callback', async (req, res) => {
   try {
     const { code } = req.query;
-    const oauth2Client = getOAuth2Client();
+    const oauth2Client = getOAuth2Client(req);
     const { tokens } = await oauth2Client.getToken(code);
     oauth2Client.setCredentials(tokens);
     req.session.tokens = tokens;
@@ -312,7 +320,7 @@ You are an expert Technical Recruiter and CV Optimization Specialist dedicated t
 
 STRICT RULES:
 1. Extract the core role title, company name, location, recipient email, required subject line, required attachments/documents, and key technical/qualification requirements from the job post image.
-2. Select the MOST RELEVANT CV file from the available root-folder CVs listed below based on the job posting. Set "selectedCvFile" to that exact filename.
+2. Select the MOST RELEVANT CV file from the available templates listed below based on the job posting. Set "selectedCvFile" to that exact filename.
 3. ONLY make targeted adjustments to the selected CV's "Current Introduction" (Professional Summary) so it aligns with the job post.
    - Do NOT replace the introduction wholesale or rewrite it from scratch.
    - Keep the existing structure, tone, and core phrasing intact, weaving in or emphasizing matching skills/keywords from the job post that Serero actually possesses.
@@ -320,7 +328,7 @@ STRICT RULES:
 4. Do NOT claim Serero possesses any tool, language, or certification not explicitly listed in his Master CV.
 5. Keep the adjusted Professional Summary concise (3–4 impactful, ATS-friendly sentences).
 
-AVAILABLE ROOT-FOLDER CVs:
+AVAILABLE TEMPLATE CVs:
 ${cvOptionsText}
 
 MASTER CV:
@@ -404,7 +412,7 @@ app.post('/api/preview-cv', async (req, res) => {
     res.send(pdfBuffer);
   } catch (err) {
     console.error('PDF Preview Error:', err);
-    res.status(500).json({ error: 'Failed to generate CV preview. Check root .docx files and LibreOffice.' });
+    res.status(500).json({ error: 'Failed to generate CV preview. Check templates/.docx files and LibreOffice.' });
   }
 });
 
@@ -481,8 +489,6 @@ Approved CV Summary: ${approvedSummary}
       (jobDetails && jobDetails.requiredSubjectLine && jobDetails.requiredSubjectLine.trim()) ||
       `Application for ${(jobDetails && jobDetails.roleTitle) || 'the Position'} - Serero Immanuel Mokwena`;
     const formattedBody = emailDraft.body.replace(/\r?\n/g, '\r\n');
-    
-
 
     // 3. Build RFC 2822 Multipart MIME Message with PDF Attachment
     const boundary = `----=_Part_${Date.now()}_${Math.random().toString(36).substring(2)}`;
@@ -490,8 +496,6 @@ Approved CV Summary: ${approvedSummary}
     const mimeParts = [
       `To: ${recipient}`,
       `Subject: ${consistentSubject}`,
-      // ...
-      formattedBody,
       'MIME-Version: 1.0',
       `Content-Type: multipart/mixed; boundary="${boundary}"`,
       '',
@@ -499,7 +503,7 @@ Approved CV Summary: ${approvedSummary}
       'Content-Type: text/plain; charset="UTF-8"',
       'Content-Transfer-Encoding: 7bit',
       '',
-      emailDraft.body,
+      formattedBody,
       '',
       `--${boundary}`,
       `Content-Type: application/pdf; name="${attachmentFilename}"`,
@@ -518,7 +522,7 @@ Approved CV Summary: ${approvedSummary}
       .replace(/=+$/, '');
 
     // 4. Authenticate Gmail client & create draft with attachment
-    const oauth2Client = getOAuth2Client();
+    const oauth2Client = getOAuth2Client(req);
     oauth2Client.setCredentials(req.session.tokens);
     const gmail = google.gmail({ version: 'v1', auth: oauth2Client });
 
@@ -538,7 +542,7 @@ Approved CV Summary: ${approvedSummary}
       attachedFile: attachmentFilename,
       emailPreview: {
         to: recipient,
-        subject: emailDraft.subject,
+        subject: consistentSubject,
         body: emailDraft.body,
       },
       gmailDraftUrl: 'https://mail.google.com/mail/u/0/#drafts',
