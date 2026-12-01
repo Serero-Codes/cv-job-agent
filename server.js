@@ -549,7 +549,7 @@ Approved CV Summary: ${approvedSummary}
     });
   } catch (err) {
     console.error('Model 2 / Gmail Draft Error:', err);
-    res.status(500).json({ error: 'Failed to generate email, attach CV, or create Gmail draft.' });
+    res.status(500).json({ error: err.message || 'Failed to generate email, attach CV, or create Gmail draft.' });
   }
 });
 

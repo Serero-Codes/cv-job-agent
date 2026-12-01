@@ -145,7 +145,7 @@
         document.getElementById('metaSubject').textContent = data.requiredSubjectLine || `Application: ${data.roleTitle}`;
         document.getElementById('metaDocs').textContent = (data.requiredDocuments || []).join(', ') || 'CV';
 
-        document.getElementById('editedTitle').value = data.updatedHeaderTitle;
+        document.getElementById('editedTitle').value = data.selectedCvFile;
         document.getElementById('editedSummary').value = data.updatedProfessionalSummary;
 
         document.getElementById('reviewSection').classList.remove('hidden');
@@ -167,7 +167,7 @@
       try {
         const payload = {
           jobDetails: currentJobDetails,
-          approvedTitle: document.getElementById('editedTitle').value,
+          selectedCvFile: currentJobDetails.selectedCvFile,
           approvedSummary: document.getElementById('editedSummary').value,
         };
 
