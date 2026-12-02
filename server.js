@@ -5,6 +5,7 @@ const cookieSession = require('cookie-session');
 const { google } = require('googleapis');
 const { GoogleGenAI, Type } = require('@google/genai');
 const AdmZip = require('adm-zip');
+const { PDFDocument, PDFName, PDFString } = require('pdf-lib');
 const { execFile } = require('child_process');
 const { promisify } = require('util');
 const os = require('os');
@@ -204,6 +205,42 @@ async function updateDocxIntroductionOnly(docxPath, updatedSummary) {
   return zip.toBuffer();
 }
 
+async function addHeaderLinksToPdf(pdfBytes) {
+  const pdfDoc = await PDFDocument.load(pdfBytes);
+  const firstPage = pdfDoc.getPages()[0];
+
+  const links = [
+    { rect: [113, 728, 189, 741], url: 'https://www.linkedin.com/in/serero-mokwena-3577b3347/' },
+    { rect: [241, 728, 302, 741], url: 'https://github.com/Serero-Codes' },
+    { rect: [361, 728, 477, 741], url: 'https://sererom.onrender.com/' },
+  ];
+
+  const annots = links.map(({ rect, url }) =>
+    pdfDoc.context.register(
+      pdfDoc.context.obj({
+        Type: 'Annot',
+        Subtype: 'Link',
+        Rect: rect,
+        Border: [0, 0, 0],
+        A: {
+          Type: 'Action',
+          S: 'URI',
+          URI: PDFString.of(url),
+        },
+      })
+    )
+  );
+
+  const existingAnnots = firstPage.node.lookup(PDFName.of('Annots'));
+  if (existingAnnots) {
+    annots.forEach((a) => existingAnnots.push(a));
+  } else {
+    firstPage.node.set(PDFName.of('Annots'), pdfDoc.context.obj(annots));
+  }
+
+  return Buffer.from(await pdfDoc.save());
+}
+
 async function convertDocxBufferToPdf(docxBuffer, baseName = 'cv') {
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cv-pdf-'));
   const loProfile = path.join(tmpDir, 'lo_profile');
@@ -230,7 +267,8 @@ async function convertDocxBufferToPdf(docxBuffer, baseName = 'cv') {
       ],
       { timeout: 45000 }
     );
-    return await fs.readFile(outputPdf);
+    const rawPdf = await fs.readFile(outputPdf);
+    return await addHeaderLinksToPdf(rawPdf);
   } finally {
     await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
   }
