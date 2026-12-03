@@ -210,34 +210,29 @@ async function addHeaderLinksToPdf(pdfBytes) {
   const firstPage = pdfDoc.getPages()[0];
 
   const links = [
-    { rect: [113, 728, 189, 741], url: 'https://www.linkedin.com/in/serero-mokwena-3577b3347/' },
-    { rect: [241, 728, 302, 741], url: 'https://github.com/Serero-Codes' },
-    { rect: [361, 728, 477, 741], url: 'https://sererom.onrender.com/' },
+    { rect: [110, 724, 192, 744], url: 'https://www.linkedin.com/in/serero-mokwena-3577b3347/' },
+    { rect: [238, 724, 305, 744], url: 'https://github.com/Serero-Codes' },
+    { rect: [358, 724, 480, 744], url: 'https://sererom.onrender.com/' },
   ];
 
-  const annots = links.map(({ rect, url }) =>
-    pdfDoc.context.register(
-      pdfDoc.context.obj({
-        Type: 'Annot',
-        Subtype: 'Link',
-        Rect: rect,
-        Border: [0, 0, 0],
-        A: {
-          Type: 'Action',
-          S: 'URI',
-          URI: PDFString.of(url),
-        },
-      })
-    )
-  );
-
-  const existingAnnots = firstPage.node.lookup(PDFName.of('Annots'));
-  if (existingAnnots) {
-    annots.forEach((a) => existingAnnots.push(a));
-  } else {
-    firstPage.node.set(PDFName.of('Annots'), pdfDoc.context.obj(annots));
+  for (const { rect, url } of links) {
+    const linkAnnot = pdfDoc.context.obj({
+      Type: PDFName.of('Annot'),
+      Subtype: PDFName.of('Link'),
+      Rect: rect,
+      Border: [0, 0, 0],
+      F: 4,
+      A: {
+        Type: PDFName.of('Action'),
+        S: PDFName.of('URI'),
+        URI: PDFString.of(url),
+      },
+    });
+    const linkRef = pdfDoc.context.register(linkAnnot);
+    firstPage.node.addAnnot(linkRef);
   }
 
+  console.log('[PDF LINKS ADDED]: 3 header links stamped onto page 1');
   return Buffer.from(await pdfDoc.save());
 }
 
@@ -283,7 +278,7 @@ async function generateTailoredCV(selectedCvFile, approvedSummary) {
   console.log('============================================================');
 
   const updatedDocxBuffer = await updateDocxIntroductionOnly(fullPath, approvedSummary);
-  return await convertDocxBufferToPdf(updatedDocxBuffer, 'Serero_Mokwena_Immanuel_CV');
+  return await convertDocxBufferToPdf(updatedDocxBuffer, 'Serero_Mokwena_CV');
 }
 
 // ============================================================================
@@ -360,9 +355,9 @@ STRICT RULES:
 1. Extract the core role title, company name, location, recipient email, required subject line, required attachments/documents, and key technical/qualification requirements from the job post image.
 2. Select the MOST RELEVANT CV file from the available templates listed below based on the job posting. Set "selectedCvFile" to that exact filename.
 3. ONLY make targeted adjustments to the selected CV's "Current Introduction" (Professional Summary) so it aligns with the job post.
-   - Do NOT replace the introduction wholesale or rewrite it from scratch.
-   - Keep the existing structure, tone, and core phrasing intact, weaving in or emphasizing matching skills/keywords from the job post that Serero actually possesses.
-   - Leave the CV header/leading title, skills, experience, projects, education, and certifications completely untouched.
+  - Do NOT replace the introduction wholesale or rewrite it from scratch.
+  - Keep the existing structure, tone, and core phrasing intact, weaving in or emphasizing matching skills/keywords from the job post that Serero actually possesses.
+  - Leave the CV header/leading title, skills, experience, projects, education, and certifications completely untouched.
 4. Do NOT claim Serero possesses any tool, language, or certification not explicitly listed in his Master CV.
 5. Keep the adjusted Professional Summary concise (3–4 impactful, ATS-friendly sentences).
 
@@ -479,12 +474,12 @@ STRICT RULES:
 1. Subject Line: If requiredSubjectLine is provided and non-empty, use it verbatim. Otherwise, ALWAYS use this exact format: "Application for [Role Title] - Serero Immanuel Mokwena".
 2. Length: Keep the email body concise (120–160 words), direct, and professional. Never use clichés like "I hope this email finds you well."
 3. Required Structure & Paragraph Spacing (ALWAYS separate every section with a blank line \\n\\n):
-   - Greeting: Start on its own line with "Dear Hiring Team," (or "Dear [Company Name] Recruitment Team," if company name is known).
-   - Opening Paragraph: 1–2 sentences stating the exact role applied for and Serero's core qualification.
-   - Alignment Paragraph: 2–3 sentences connecting Serero's relevant experience (TNG Solutions, UVU Africa/Capaciti, Kion Consulting) and projects directly to the job requirements.
-   - Attached Documents: Briefly list the attached CV (and any other requested documents using "- " bullets).
-   - Conclusion: 1–2 polite closing sentences confirming availability, inviting an interview, and thanking the reader for their time and consideration.
-   - Signature Block (always separated by a blank line before "Kind regards,"):
+  - Greeting: Start on its own line with "Dear Hiring Team," (or "Dear [Company Name] Recruitment Team," if company name is known).
+  - Opening Paragraph: 1–2 sentences stating the exact role applied for and Serero's core qualification.
+  - Alignment Paragraph: 2–3 sentences connecting Serero's relevant experience (TNG Solutions, UVU Africa/Capaciti, Kion Consulting) and projects directly to the job requirements.
+  - Attached Documents: Briefly list the attached CV (and any other requested documents using "- " bullets).
+  - Conclusion: 1–2 polite closing sentences confirming availability, inviting an interview, and thanking the reader for their time and consideration.
+  - Signature Block (always separated by a blank line before "Kind regards,"):
 
 Kind regards,
 
