@@ -11,7 +11,7 @@ const { promisify } = require('util');
 const os = require('os');
 const fs = require('fs').promises;
 const path = require('path');
-
+const { logApplication, registerAnalyticsRoutes } = require('./dbAnalytics');
 const execFileAsync = promisify(execFile);
 
 const app = express();
@@ -30,6 +30,8 @@ app.use(
   })
 );
 
+// Register v2 database & analytics routes
+registerAnalyticsRoutes(app);
 // ============================================================================
 // AVAILABLE TAILORED CV FILES IN TEMPLATES FOLDER
 // ============================================================================
@@ -441,7 +443,7 @@ app.post('/api/preview-cv', async (req, res) => {
     const { selectedCvFile, approvedSummary } = req.body;
     const pdfBuffer = await generateTailoredCV(selectedCvFile, approvedSummary);
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', 'inline; filename="Serero Mokwena Immanuel CV.pdf"');
+    res.setHeader('Content-Disposition', 'inline; filename="Serero Immanuel Mokwena CV.pdf"');
     res.send(pdfBuffer);
   } catch (err) {
     console.error('PDF Preview Error:', err);
@@ -464,7 +466,7 @@ app.post('/api/draft-gmail', async (req, res) => {
     // 1. Update ONLY the selected .docx introduction & convert to PDF
     const tailoredPdfBuffer = await generateTailoredCV(chosenCv, approvedSummary);
     const pdfBase64 = tailoredPdfBuffer.toString('base64');
-    const attachmentFilename = 'Serero Mokwena Immanuel CV.pdf';
+    const attachmentFilename = 'Serero Immanuel Mokwena CV.pdf';
 
     // 2. Generate tailored application email body
     const gem2SystemInstruction = `
@@ -568,6 +570,17 @@ Approved CV Summary: ${approvedSummary}
       },
     });
 
+    // 5. Log application via dbAnalytics module
+    await logApplication({
+      roleTitle: jobDetails && jobDetails.roleTitle,
+      companyName: jobDetails && jobDetails.companyName,
+      recipientEmail: recipient,
+      subject: consistentSubject,
+      selectedCvFile: chosenCv,
+      matchedKeywords: (jobDetails && jobDetails.matchedKeywords) || [],
+      draftId: draftRes.data.id,
+    });
+    
     res.json({
       success: true,
       draftId: draftRes.data.id,
