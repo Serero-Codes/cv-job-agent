@@ -129,6 +129,22 @@ function unescapeXml(str) {
     .replace(/&apos;/g, "'");
 }
 
+// function findSummaryParagraphBounds(documentXml) {
+//   const headingIdx = documentXml.indexOf('PROFESSIONAL SUMMARY');
+//   if (headingIdx === -1) {
+//     throw new Error('Could not locate PROFESSIONAL SUMMARY section in DOCX.');
+//   }
+//   const headingEndIdx = documentXml.indexOf('</w:p>', headingIdx);
+//   if (headingEndIdx === -1) {
+//     throw new Error('Malformed heading paragraph in DOCX.');
+//   }
+//   const summaryStartIdx = documentXml.indexOf('<w:p>', headingEndIdx);
+//   const summaryEndIdx = documentXml.indexOf('</w:p>', summaryStartIdx);
+//   if (summaryStartIdx === -1 || summaryEndIdx === -1) {
+//     throw new Error('Could not locate introduction paragraph after PROFESSIONAL SUMMARY.');
+//   }
+//   return { summaryStartIdx, summaryEndIdx: summaryEndIdx + '</w:p>'.length };
+// }
 function findSummaryParagraphBounds(documentXml) {
   const headingIdx = documentXml.indexOf('PROFESSIONAL SUMMARY');
   if (headingIdx === -1) {
@@ -138,12 +154,27 @@ function findSummaryParagraphBounds(documentXml) {
   if (headingEndIdx === -1) {
     throw new Error('Malformed heading paragraph in DOCX.');
   }
-  const summaryStartIdx = documentXml.indexOf('<w:p>', headingEndIdx);
-  const summaryEndIdx = documentXml.indexOf('</w:p>', summaryStartIdx);
-  if (summaryStartIdx === -1 || summaryEndIdx === -1) {
-    throw new Error('Could not locate introduction paragraph after PROFESSIONAL SUMMARY.');
+
+  // Match both <w:p> and <w:p ...> with Word/Docs attributes, skipping empty spacer paragraphs
+  const paraRegex = /<w:p(?:\s[^>]*)?>[\s\S]*?<\/w:p>/g;
+  paraRegex.lastIndex = headingEndIdx + '</w:p>'.length;
+
+  let match;
+  while ((match = paraRegex.exec(documentXml)) !== null) {
+    const paraXml = match[0];
+    const text = [...paraXml.matchAll(/<w:t[^>]*>([\s\S]*?)<\/w:t>/g)]
+      .map((m) => m[1])
+      .join('')
+      .trim();
+    if (text.length > 0) {
+      return {
+        summaryStartIdx: match.index,
+        summaryEndIdx: match.index + paraXml.length,
+      };
+    }
   }
-  return { summaryStartIdx, summaryEndIdx: summaryEndIdx + '</w:p>'.length };
+
+  throw new Error('Could not locate introduction paragraph after PROFESSIONAL SUMMARY.');
 }
 
 async function extractSummaryFromDocx(docxPath) {
@@ -163,8 +194,8 @@ async function loadAvailableCvsFromRoot() {
       await fs.access(fullPath);
       const currentSummary = await extractSummaryFromDocx(fullPath);
       available.push({ ...track, fullPath, currentSummary });
-    } catch {
-      // File not present in templates folder yet
+    } catch (err) {
+      console.error(`[TEMPLATE LOAD ERROR] ${track.filename}:`, err.message);
     }
   }
   if (available.length === 0) {
