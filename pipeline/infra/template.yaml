@@ -1,0 +1,115 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  cv-job-agent decoupled pipeline: scheduled scraper Lambda -> SQS -> apply Lambda
+  (Gemini + existing Node CV renderer + Gmail) -> MongoDB Atlas.
+
+Parameters:
+  MongoUri: {Type: String, NoEcho: true}
+  MongoDbName: {Type: String, Default: cv_job_agent}
+  GeminiApiKey: {Type: String, NoEcho: true}
+  GoogleClientId: {Type: String, NoEcho: true}
+  GoogleClientSecret: {Type: String, NoEcho: true}
+  GmailRefreshToken: {Type: String, NoEcho: true}
+  CvRenderUrl:
+    Type: String
+    Description: Public base URL of the deployed Node app (e.g. https://your-app.onrender.com)
+  ProxyList: {Type: String, NoEcho: true, Default: ""}
+  GoogleCseKey: {Type: String, NoEcho: true, Default: ""}
+  GoogleCseCx: {Type: String, Default: ""}
+  SubmissionMode:
+    Type: String
+    Default: review
+    AllowedValues: [review, draft, send, dryrun]
+  MaxJobsPerRun: {Type: Number, Default: 2}
+  ScrapeSchedule: {Type: String, Default: "rate(6 hours)"}
+
+Globals:
+  Function:
+    Runtime: python3.13
+    Architectures: [arm64]
+    MemorySize: 512
+    Environment:
+      Variables:
+        MONGODB_URI: !Ref MongoUri
+        MONGODB_DB_NAME: !Ref MongoDbName
+        QUEUE_BACKEND: sqs
+        SQS_QUEUE_URL: !Ref JobsQueue
+
+Resources:
+  JobsDLQ:
+    Type: AWS::SQS::Queue
+    Properties:
+      MessageRetentionPeriod: 1209600  # 14 days
+
+  JobsQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      VisibilityTimeout: 1800          # >= 6x ApplyFunction timeout (AWS guidance)
+      MessageRetentionPeriod: 345600   # 4 days
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt JobsDLQ.Arn
+        maxReceiveCount: 3
+
+  ScrapeFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .build/
+      Handler: pipeline.functions.scrape_handler.handler
+      Timeout: 600
+      ReservedConcurrentExecutions: 1   # never run two scrapes at once
+      Environment:
+        Variables:
+          MAX_JOBS_PER_RUN: !Ref MaxJobsPerRun
+          MAX_JOBS_PER_SOURCE: !Ref MaxJobsPerRun
+          PROXY_LIST: !Ref ProxyList
+          GOOGLE_CSE_KEY: !Ref GoogleCseKey
+          GOOGLE_CSE_CX: !Ref GoogleCseCx
+      Policies:
+        - SQSSendMessagePolicy: {QueueName: !GetAtt JobsQueue.QueueName}
+      Events:
+        Schedule:
+          Type: Schedule
+          Properties:
+            Schedule: !Ref ScrapeSchedule
+            Input: '{"sources": ["careerjunction", "careers24", "pnet", "career_pages"]}'
+
+  ApplyFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .build/
+      Handler: pipeline.functions.apply_handler.handler
+      Timeout: 300
+      ReservedConcurrentExecutions: 1   # serialise Gemini + Gmail calls
+      Environment:
+        Variables:
+          GEMINI_API_KEY: !Ref GeminiApiKey
+          GOOGLE_CLIENT_ID: !Ref GoogleClientId
+          GOOGLE_CLIENT_SECRET: !Ref GoogleClientSecret
+          GMAIL_REFRESH_TOKEN: !Ref GmailRefreshToken
+          CV_RENDER_URL: !Ref CvRenderUrl
+          SUBMISSION_MODE: !Ref SubmissionMode
+      Events:
+        Jobs:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt JobsQueue.Arn
+            BatchSize: 1
+            FunctionResponseTypes: [ReportBatchItemFailures]
+
+  DLQAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Jobs landed in the dead-letter queue
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions: [{Name: QueueName, Value: !GetAtt JobsDLQ.QueueName}]
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+
+Outputs:
+  JobsQueueUrl: {Value: !Ref JobsQueue}
+  JobsDLQUrl: {Value: !Ref JobsDLQ}

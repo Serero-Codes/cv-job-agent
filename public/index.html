@@ -226,6 +226,20 @@
       </div>
     </header>
 
+    <!-- Mode switch: v1/v2 screenshot flow vs v3 scraping pipeline -->
+    <div class="flex flex-wrap gap-1 p-1 bg-slate-900 border border-slate-800 rounded-xl" role="tablist">
+      <button id="modeBtnScreenshot" onclick="setMode('screenshot')" role="tab"
+        class="mode-btn flex-1 min-w-[200px] px-4 py-2.5 rounded-lg text-sm font-semibold transition">
+        LinkedIn screenshot
+        <span class="block text-xs font-normal opacity-70">Upload a screenshot, tailor the CV, draft in Gmail</span>
+      </button>
+      <button id="modeBtnScraper" onclick="setMode('scraper')" role="tab"
+        class="mode-btn flex-1 min-w-[200px] px-4 py-2.5 rounded-lg text-sm font-semibold transition">
+        Job scraper &amp; apply
+        <span class="block text-xs font-normal opacity-70">Find 0–2 year jobs, match a CV, apply in one click</span>
+      </button>
+    </div>
+
     <!-- Daily Motivation -->
     <section class="bg-gradient-to-r from-indigo-950/60 to-slate-900 border border-indigo-800/50 rounded-xl px-5 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
       <div>
@@ -284,6 +298,27 @@
       </div>
     </section>
 
+    <!-- v3: scraping + one-click apply (served by the Python pipeline on this computer) -->
+    <section id="modeScraper" class="hidden bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-lg font-semibold text-white">Job scraper &amp; one-click apply</h2>
+          <p class="text-sm text-slate-400"><b class="text-slate-200">1. Find jobs</b> scrapes CareerJunction, Careers24, Pnet and company sites &rarr;
+            <b class="text-slate-200">2. Match CVs</b> lets Gemini pick your best CV &rarr; <b class="text-slate-200">Apply</b> sends it.</p>
+        </div>
+        <a id="pipelineOpenLink" target="_blank" rel="noopener" class="text-xs text-slate-400 hover:text-white underline">Open in its own tab &nearr;</a>
+      </div>
+      <div id="pipelineOffline" class="hidden bg-slate-950 border border-amber-800/60 rounded-lg p-4 text-sm space-y-2">
+        <p class="text-amber-300 font-semibold">The scraping pipeline isn't running on this computer.</p>
+        <p class="text-slate-300">Start it in a terminal from the project folder, then click Retry:</p>
+        <pre class="bg-slate-900 border border-slate-800 rounded-md px-3 py-2 text-slate-200 overflow-x-auto">.\venv\Scripts\python.exe -m pipeline.review_app</pre>
+        <button onclick="loadPipeline(true)" class="bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold px-4 py-2 rounded-lg transition">Retry</button>
+      </div>
+      <div id="pipelineLoading" class="text-sm text-slate-400">Connecting to the pipeline…</div>
+      <iframe id="pipelineFrame" title="Job scraper" class="hidden w-full rounded-lg border-0" style="height:900px; background:transparent"></iframe>
+    </section>
+
+    <div id="modeScreenshot" class="space-y-8">
     <!-- Step 1: Upload Job Screenshot -->
     <section class="bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-4">
       <h2 class="text-lg font-semibold text-white">1. Upload Job Posting Screenshot</h2>
@@ -352,10 +387,65 @@
       </div>
       <p class="text-xs text-slate-400">Your tailored CV PDF is attached automatically. Attach any other requested documents listed above in Gmail before clicking Send.</p>
     </section>
+    </div><!-- /modeScreenshot -->
 
   </div>
 
   <script>
+    // ---- v3: switch between the screenshot flow and the scraping pipeline ----------
+    const PIPELINE_URL = 'http://127.0.0.1:5055';
+    let pipelineTimer = null;
+
+    function setMode(mode) {
+      const scraper = mode === 'scraper';
+      document.getElementById('modeScreenshot').classList.toggle('hidden', scraper);
+      document.getElementById('modeScraper').classList.toggle('hidden', !scraper);
+      for (const [id, on] of [['modeBtnScreenshot', !scraper], ['modeBtnScraper', scraper]]) {
+        const b = document.getElementById(id);
+        b.setAttribute('aria-selected', on);
+        b.classList.toggle('bg-indigo-600', on);
+        b.classList.toggle('text-white', on);
+        b.classList.toggle('text-slate-400', !on);
+        b.classList.toggle('hover:bg-slate-800', !on);
+      }
+      localStorage.setItem('agentMode', mode);
+      if (scraper) loadPipeline(false);
+    }
+
+    function loadPipeline(force) {
+      const frame = document.getElementById('pipelineFrame');
+      document.getElementById('pipelineOpenLink').href = PIPELINE_URL;
+      if (frame.dataset.ready === '1' && !force) return;
+      frame.dataset.ready = '';
+      document.getElementById('pipelineOffline').classList.add('hidden');
+      document.getElementById('pipelineLoading').classList.remove('hidden');
+      frame.classList.add('hidden');
+      frame.src = PIPELINE_URL + '/?embed=1&t=' + Date.now();
+      clearTimeout(pipelineTimer);
+      // The embedded page announces itself; no message in time means it isn't running.
+      pipelineTimer = setTimeout(() => {
+        if (frame.dataset.ready === '1') return;
+        document.getElementById('pipelineLoading').classList.add('hidden');
+        document.getElementById('pipelineOffline').classList.remove('hidden');
+      }, 5000);
+    }
+
+    window.addEventListener('message', (e) => {
+      if (e.origin !== PIPELINE_URL || !e.data || e.data.source !== 'job-pipeline') return;
+      const frame = document.getElementById('pipelineFrame');
+      if (e.data.type === 'ready') {
+        frame.dataset.ready = '1';
+        clearTimeout(pipelineTimer);
+        document.getElementById('pipelineLoading').classList.add('hidden');
+        document.getElementById('pipelineOffline').classList.add('hidden');
+        frame.classList.remove('hidden');
+      }
+      if (e.data.type === 'height') frame.style.height = Math.max(600, e.data.height) + 'px';
+      if (e.data.type === 'applied') loadAnalytics();  // keep the dashboard counts current
+    });
+
+    setMode(localStorage.getItem('agentMode') === 'scraper' ? 'scraper' : 'screenshot');
+
     let currentJobDetails = null;
     let timelineChartInstance = null;
     let trackChartInstance = null;

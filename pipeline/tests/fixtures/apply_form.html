@@ -1,0 +1,15 @@
+<!DOCTYPE html><html><head><title>Apply</title></head><body>
+<form id="f" onsubmit="event.preventDefault(); document.body.innerHTML='<h2>Thank you for your application</h2>';">
+  <label for="fn">First name *</label><input id="fn" name="first_name" required>
+  <label for="ln">Surname *</label><input id="ln" name="surname" required>
+  <div><span>Email address</span><input name="contact_email" type="email" required></div>
+  <label>Mobile number <input name="cell" required></label>
+  <label for="li">LinkedIn profile</label><input id="li" name="li">
+  <label for="city">Current location</label><input id="city" name="city">
+  <label for="country">Country</label><select id="country" name="country"><option></option><option>Kenya</option><option>South Africa</option></select>
+  <label for="cv">Upload your CV *</label><input id="cv" type="file" name="cv" required>
+  <label for="cl">Cover letter</label><textarea id="cl" name="cover"></textarea>
+  <label for="sal">Salary expectation *</label><input id="sal" name="salary" required>
+  <label><input type="checkbox" name="consent" required> I agree to the privacy policy</label>
+  <button type="submit">Submit application</button>
+</form></body></html>

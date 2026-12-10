@@ -1,0 +1,7 @@
+.env
+proxies.txt
+config/profile.json
+.aws-sam/
+__pycache__/
+.browser-profile/
+*.pyc

@@ -1,0 +1,28 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "main-app",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["start"],
+      "port": 3000,
+      "url": "http://localhost:3000"
+    },
+    {
+      "name": "review-app-test",
+      "runtimeExecutable": "venv/Scripts/python.exe",
+      "runtimeArgs": ["-m", "pipeline.review_app"],
+      "env": {"REVIEW_PORT": "5057"},
+      "port": 5057,
+      "autoPort": false,
+      "url": "http://127.0.0.1:5057"
+    },
+    {
+      "name": "review-app",
+      "runtimeExecutable": "venv/Scripts/python.exe",
+      "runtimeArgs": ["-m", "pipeline.review_app"],
+      "port": 5055,
+      "url": "http://127.0.0.1:5055"
+    }
+  ]
+}
